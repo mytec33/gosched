@@ -24,7 +24,9 @@ var (
 	ErrFieldWhitespaceOnly   = errors.New("cannot be all whitespace")
 	ErrFieldWhitespacePadded = errors.New("leading or trailing whitespace")
 
-	ErrOnFailureRequired  = errors.New("onFailure field required")
+	ErrOnFailureInvalid  = errors.New("invalid workflow on failure mode")
+	ErrOnFailureRequired = errors.New("onFailure field required")
+
 	ErrRetryCountNegative = fmt.Errorf("retry count must be 0 to %d", MaxRetryCount)
 	ErrRetryCountTooLarge = fmt.Errorf("retry count must be 0 to %d", MaxRetryCount)
 	ErrRetryPauseNegative = fmt.Errorf("retry pause seconds must be 0 to %d", MaxRetryPauseLimit)
@@ -45,7 +47,7 @@ type WorkflowRaw struct {
 	Enabled        *bool        `json:"enabled"`
 	DisabledReason *string      `json:"disabledReason"`
 	Trigger        *TriggerRaw  `json:"trigger"`
-	OnFailure      *FailureMode `json:"onFailure"`
+	OnFailure      *string      `json:"onFailure"`
 	Retry          *RetryPolicy `json:"retry"`
 	Steps          []StepRaw    `json:"steps"`
 }
@@ -103,10 +105,23 @@ func (raw WorkflowRaw) Validate(sourceFile string) (Workflow, []error) {
 	// Validation checks that the field was provided.
 	if raw.OnFailure == nil {
 		errorList = append(errorList, ErrOnFailureRequired)
-	} else if *raw.OnFailure == Retry && raw.Retry == nil {
-		errorList = append(errorList, ErrRetryRequired)
 	} else {
-		workflow.OnFailure = *raw.OnFailure
+		mode := strings.ToLower(*raw.OnFailure)
+
+		switch mode {
+		case "abort":
+			workflow.OnFailure = Abort
+		case "continue":
+			workflow.OnFailure = Continue
+		case "retry":
+			workflow.OnFailure = Retry
+			if raw.Retry == nil {
+				errorList = append(errorList, ErrRetryRequired)
+			}
+		default:
+			errorList = append(errorList,
+				fmt.Errorf("%w: %q", ErrOnFailureInvalid, *raw.OnFailure))
+		}
 	}
 
 	if raw.Retry != nil {

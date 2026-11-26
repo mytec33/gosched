@@ -187,19 +187,42 @@ const InvalidWorkflowCadenceUnit = `
 ]
 `
 
-// FailureMode validation is tested in types; this fixture proves
-// DecodeWorkflows routes onFailure through that boundary and surfaces its error.
+// Unknown failure modes decode as strings and are rejected by workflow validation.
 const InvalidWorkflowOnFailureUnknown = `
 [
   {
     "name": "foo",
-	"enabled": true,
+    "enabled": true,
     "trigger": {"every": "1d", "beginAt": "06:30"},
     "onFailure": "stop",
     "steps": [{"name": "daily", "program": "program", "args": ["args"]}]
   }
 ]
 `
+
+func TestDecodeRejectsNumericOnFailure(t *testing.T) {
+	const input = `[
+		{
+			"name": "foo",
+			"enabled": true,
+			"trigger": {"every": "1d", "beginAt": "06:30"},
+			"onFailure": 123,
+			"steps": [{"name": "daily", "program": "program", "args": ["args"]}]
+		}
+	]`
+
+	wfs, validationErrors, err := decodeWorkflows(strings.NewReader(input), "test source")
+	var typeErr *json.UnmarshalTypeError
+	if !errors.As(err, &typeErr) {
+		t.Fatalf("expected JSON type error, got %v", err)
+	}
+	if len(validationErrors) != 0 {
+		t.Fatalf("expected no validation errors, got %v", validationErrors)
+	}
+	if len(wfs) != 0 {
+		t.Fatalf("expected zero trusted workflows, got %d", len(wfs))
+	}
+}
 
 func TestDecodeRejectsInvalidTypedField(t *testing.T) {
 	tests := []struct {
@@ -209,7 +232,6 @@ func TestDecodeRejectsInvalidTypedField(t *testing.T) {
 	}{
 		{name: "time empty", json: InvalidWorkflowTimeEmpty, wantError: workflow.ErrTimeFormatInvalid},
 		{name: "cadence unit invalid", json: InvalidWorkflowCadenceUnit, wantError: workflow.ErrCadenceUnitInvalid},
-		{name: "onFailure unknown", json: InvalidWorkflowOnFailureUnknown, wantError: workflow.ErrOnFailureInvalid},
 	}
 
 	for _, tt := range tests {
@@ -281,17 +303,6 @@ const beginAtMissing = `
     "enabled": true,
     "trigger": {"every": "1d"},
     "onFailure": "continue",
-    "steps": [{"name": "daily", "program": "program", "args": ["args"]}]
-  }
-]
-`
-
-const onFailureMissing = `
-[
-  {
-    "name": "foo",
-    "enabled": true,
-    "trigger": {"every": "1d", "beginAt": "06:30"},
     "steps": [{"name": "daily", "program": "program", "args": ["args"]}]
   }
 ]
@@ -387,11 +398,11 @@ func TestDecodeReportsWorkflowValidationError(t *testing.T) {
 		wantError error
 	}{
 		{name: "invalid retry config", json: InvalidRetryConfiguration, wantError: workflow.ErrRetryRequired},
+		{name: "onFailure unknown", json: InvalidWorkflowOnFailureUnknown, wantError: workflow.ErrOnFailureInvalid},
 		{name: "trigger missing", json: triggerMissing, wantError: workflow.ErrTriggerRequired},
 		{name: "trigger empty", json: triggerEmpty, wantError: workflow.ErrTriggerEveryRequired}, // also BeginAt
 		{name: "every missing", json: everyMissing, wantError: workflow.ErrTriggerEveryRequired},
 		{name: "beginAt missing", json: beginAtMissing, wantError: workflow.ErrTriggerBeginAtRequired},
-		{name: "onFailure missing", json: onFailureMissing, wantError: workflow.ErrOnFailureRequired},
 		{name: "enabled missing", json: enabledMissing, wantError: workflow.ErrEnabledRequired},
 		{name: "steps empty", json: stepsEmpty, wantError: workflow.ErrStepsRequired},
 		{name: "trigger null", json: triggerNull, wantError: workflow.ErrTriggerRequired},

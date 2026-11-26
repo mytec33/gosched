@@ -20,7 +20,7 @@ func assertHasValidationError(t *testing.T, validationErrors []error, want error
 }
 
 func validWorkflowRaw() WorkflowRaw {
-	onFailure := Continue
+	onFailure := string(Continue)
 	enabled := true
 	every, _ := ParseCadence("1d")
 	beginAt, _ := ParseMinuteOfDay("10:35")
@@ -44,6 +44,95 @@ func validWorkflowRaw() WorkflowRaw {
 }
 
 func TestWorkflowValidate(t *testing.T) {
+	tests := []struct {
+		name      string
+		mutate    func(*WorkflowRaw)
+		wantError error
+		wantValue FailureMode
+	}{
+		{
+			name: "onFailure abort",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "abort"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
+			},
+			wantError: nil,
+			wantValue: Abort,
+		},
+		{
+			name: "onFailure ABORT",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "ABORT"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
+			},
+			wantError: nil,
+			wantValue: Abort,
+		},
+		{
+			name: "onFailure continue",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "continue"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
+			},
+			wantError: nil,
+			wantValue: Continue,
+		},
+		{
+			name: "onFailure CONTINUE",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "CONTINUE"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
+			},
+			wantError: nil,
+			wantValue: Continue,
+		},
+		{
+			name: "onFailure retry",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "retry"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
+			},
+			wantError: nil,
+			wantValue: Retry,
+		},
+		{
+			name: "onFailure RETRY",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "RETRY"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
+			},
+			wantError: nil,
+			wantValue: Retry,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wf := validWorkflowRaw()
+			tt.mutate(&wf)
+
+			sourceFileName := "not used - test source not file"
+			got, validationErrors := wf.Validate(sourceFileName)
+
+			numErrors := len(validationErrors)
+			if numErrors > 0 {
+				t.Fatalf("got %d errors, expected none: %s", numErrors, validationErrors)
+			}
+
+			if got.OnFailure != tt.wantValue {
+				t.Fatalf("got %s, expected %s", got.OnFailure, tt.wantValue)
+			}
+		})
+	}
+}
+
+func TestWorkflowValidate_Invalid(t *testing.T) {
 	// only select whitespace tests are included as the validateWorkflowStringValue function
 	// is tested heavily on its own. Leave a few here to prove higher level wiring works.
 	tests := []struct {
@@ -53,134 +142,161 @@ func TestWorkflowValidate(t *testing.T) {
 	}{
 		{
 			name: "workflow name empty",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Name = ""
+			mutate: func(raw *WorkflowRaw) {
+				raw.Name = ""
 			},
 			wantError: ErrFieldEmpty,
 		},
 		{
 			name: "workflow invalid step rejected",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Steps[0].Name = ""
+			mutate: func(raw *WorkflowRaw) {
+				raw.Steps[0].Name = ""
 			},
 			wantError: ErrStepFieldEmpty,
 		},
 		{
 			name: "workflow steps missing",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Steps = nil
+			mutate: func(raw *WorkflowRaw) {
+				raw.Steps = nil
 			},
 			wantError: ErrStepsRequired,
 		},
 		{
 			name: "workflow too many steps",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Steps = repeatedSteps(MaxStepsCount + 1)
+			mutate: func(raw *WorkflowRaw) {
+				raw.Steps = repeatedSteps(MaxStepsCount + 1)
 			},
 			wantError: ErrStepsCountExceeded,
 		},
 		{
 			name: "step name duplicate",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Steps = append(wf.Steps, StepRaw{Name: "Step", Program: "program"})
+			mutate: func(raw *WorkflowRaw) {
+				raw.Steps = append(raw.Steps, StepRaw{Name: "Step", Program: "program"})
 			},
 			wantError: ErrStepsDuplicateName,
 		},
 		{
 			name: "enabled missing",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Enabled = nil
+			mutate: func(raw *WorkflowRaw) {
+				raw.Enabled = nil
 			},
 			wantError: ErrEnabledRequired,
 		},
 		{
 			name: "disabled without reason",
-			mutate: func(wf *WorkflowRaw) {
+			mutate: func(raw *WorkflowRaw) {
 				enabled := false
-				wf.Enabled = &enabled
+				raw.Enabled = &enabled
 			},
 			wantError: ErrDisabledReasonRequired,
 		},
 		{
 			name: "disabled reason on enabled workflow",
-			mutate: func(wf *WorkflowRaw) {
+			mutate: func(raw *WorkflowRaw) {
 				reason := "should not be allowed"
-				wf.DisabledReason = &reason
+				raw.DisabledReason = &reason
 			},
 			wantError: ErrDisabledReasonNotAllowed,
 		},
 		{
 			name: "disabled reason whitespace only",
-			mutate: func(wf *WorkflowRaw) {
+			mutate: func(raw *WorkflowRaw) {
 				enabled := false
 				reason := "\t\n "
-				wf.Enabled = &enabled
-				wf.DisabledReason = &reason
+				raw.Enabled = &enabled
+				raw.DisabledReason = &reason
 			},
 			wantError: ErrFieldWhitespaceOnly,
 		},
 		{
+			name: "onFailure empty",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := ""
+				raw.OnFailure = &onFailure
+				raw.Retry = nil
+			},
+			wantError: ErrOnFailureInvalid,
+		},
+		{
+			name: "onFailure invalid",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "stop"
+				raw.OnFailure = &onFailure
+				raw.Retry = nil
+			},
+			wantError: ErrOnFailureInvalid,
+		},
+		{
+			name: "onFailure invalid - number",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "123"
+				raw.OnFailure = &onFailure
+				raw.Retry = nil
+			},
+			wantError: ErrOnFailureInvalid,
+		},
+		{
 			name: "onFailure missing",
-			mutate: func(wf *WorkflowRaw) {
-				wf.OnFailure = nil
+			mutate: func(raw *WorkflowRaw) {
+				raw.OnFailure = nil
 			},
 			wantError: ErrOnFailureRequired,
 		},
 		{
 			name: "retry policy requires retry config",
-			mutate: func(wf *WorkflowRaw) {
-				onFailure := Retry
-				wf.OnFailure = &onFailure
-				wf.Retry = nil
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := string(Retry)
+				raw.OnFailure = &onFailure
+				raw.Retry = nil
 			},
 			wantError: ErrRetryRequired,
 		},
 		{
 			name: "workflow retry number retries negative",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Retry.NumberRetries = -1
+			mutate: func(raw *WorkflowRaw) {
+				raw.Retry.NumberRetries = -1
 			},
 			wantError: ErrRetryCountNegative,
 		},
 		{
 			name: "workflow retry number retries too large",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Retry.NumberRetries = MaxRetryCount + 1
+			mutate: func(raw *WorkflowRaw) {
+				raw.Retry.NumberRetries = MaxRetryCount + 1
 			},
 			wantError: ErrRetryCountTooLarge,
 		},
 		{
 			name: "workflow retry pause seconds negative",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Retry.PauseSeconds = -1
+			mutate: func(raw *WorkflowRaw) {
+				raw.Retry.PauseSeconds = -1
 			},
 			wantError: ErrRetryPauseNegative,
 		},
 		{
 			name: "workflow retry pause seconds too large",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Retry.PauseSeconds = MaxRetryPauseLimit + 1
+			mutate: func(raw *WorkflowRaw) {
+				raw.Retry.PauseSeconds = MaxRetryPauseLimit + 1
 			},
 			wantError: ErrRetryPauseTooLarge,
 		},
 		{
 			name: "trigger block missing",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Trigger = nil
+			mutate: func(raw *WorkflowRaw) {
+				raw.Trigger = nil
 			},
 			wantError: ErrTriggerRequired,
 		},
 		{
 			name: "trigger every missing",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Trigger.Every = nil
+			mutate: func(raw *WorkflowRaw) {
+				raw.Trigger.Every = nil
 			},
 			wantError: ErrTriggerEveryRequired,
 		},
 		{
 			name: "trigger beginAt missing",
-			mutate: func(wf *WorkflowRaw) {
-				wf.Trigger.BeginAt = nil
+			mutate: func(raw *WorkflowRaw) {
+				raw.Trigger.BeginAt = nil
 			},
 			wantError: ErrTriggerBeginAtRequired,
 		},
