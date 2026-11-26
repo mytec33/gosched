@@ -1,15 +1,9 @@
 package workflow
 
-type CadenceMeasure struct {
-	v string
-}
+type CadenceMeasure string
 
-var (
-	CadenceDay    = CadenceMeasure{v: "d"}
-	CadenceHour   = CadenceMeasure{v: "h"}
-	CadenceMinute = CadenceMeasure{v: "m"}
+const (
+	CadenceDay    CadenceMeasure = "d"
+	CadenceHour   CadenceMeasure = "h"
+	CadenceMinute CadenceMeasure = "m"
 )
-
-func (m CadenceMeasure) String() string {
-	return m.v
-}

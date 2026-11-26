@@ -4,7 +4,7 @@ import "testing"
 
 func FuzzParseCadence(f *testing.F) {
 	// LLM provided
-	// go test ./internal/types -fuzz=FuzzParseCadence -fuzztime=5m
+	// go test ./internal/workflow -fuzz=FuzzParseCadence -fuzztime=5m
 
 	for _, seed := range []string{"1d", "1h", "15m", "", "0m", "60m", "abc", "999999999999m"} {
 		f.Add(seed)

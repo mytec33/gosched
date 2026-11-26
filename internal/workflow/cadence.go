@@ -55,7 +55,7 @@ func (c Cadence) Repetition() int {
 }
 
 func (c Cadence) Measure() CadenceMeasure {
-	if c.repetition == 0 || c.measure.v == "" {
+	if c.repetition == 0 || c.measure == "" {
 		panic("workflow.Cadence error: uninitialized cadence")
 	}
 	return c.measure
@@ -95,7 +95,7 @@ func parseMeasure(unit string) (CadenceMeasure, error) {
 	case "m":
 		return CadenceMinute, nil
 	default:
-		return CadenceMeasure{}, ErrCadenceUnitInvalid
+		return "", ErrCadenceUnitInvalid
 	}
 }
 
