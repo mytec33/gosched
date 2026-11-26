@@ -216,7 +216,7 @@ func runSchedulerTick(currentMinute workflow.MinuteOfDay, s schedule.Schedule, r
 
 			err := executeWorkflow(w)
 			if err != nil {
-				logging.StdOut.Error("workflow", "status", workflow.StatusFailed,
+				logging.StdOut.Error("workflow", "status", StatusFailed,
 					"error", err)
 			}
 		}(task)
@@ -233,7 +233,7 @@ func executeWorkflow(wf workflow.Workflow) error {
 	if !wf.Enabled {
 		stdOut.Info("workflow",
 			"name", wf.Name,
-			"status", workflow.StatusSkipped,
+			"status", StatusSkipped,
 			"reason", "disabled",
 			"disabledReason", wf.DisabledReason,
 		)
@@ -243,7 +243,7 @@ func executeWorkflow(wf workflow.Workflow) error {
 	lockKey := wf.Name
 	existingID, acquired := workflowLocks.tryAcquire(lockKey, wfLog.WfRunID)
 	if !acquired {
-		stdOut.Error("workflow", "status", workflow.StatusSkipped, "reason",
+		stdOut.Error("workflow", "status", StatusSkipped, "reason",
 			"workflow already running", "existingRunID", existingID)
 		return nil
 	}
@@ -252,12 +252,12 @@ func executeWorkflow(wf workflow.Workflow) error {
 	numSteps := len(wf.Steps)
 	stdOut.Info("workflow", "name", wf.Name, "status", "started", "stepCount", numSteps)
 
-	workflowStatus := workflow.StatusUnknown
+	workflowStatus := StatusUnknown
 	defer func() {
 		workflowDuration := time.Since(workflowStart)
 		stdOut.Info("workflow", "workflow", wf.Name, "status", workflowStatus, "duration", workflowDuration)
 
-		if workflowStatus == workflow.StatusUnknown {
+		if workflowStatus == StatusUnknown {
 			stdOut.Error("workflow",
 				"workflow", wf.Name,
 				"status", workflowStatus,
@@ -274,16 +274,16 @@ func executeWorkflow(wf workflow.Workflow) error {
 			switch wf.OnFailure {
 			case workflow.Abort:
 				stdOut.Info("step", "step", step.Name, "stepIndex", i, "status", wf.OnFailure)
-				workflowStatus = workflow.StatusFailed
+				workflowStatus = StatusFailed
 				return fmt.Errorf("%w: %s", ErrRunCommandAbortsOnError, result.Err)
 			case workflow.Continue:
-				workflowStatus = workflow.StatusPartial
+				workflowStatus = StatusPartial
 			case workflow.Retry:
 				retryStatus := runStepRetries(stdOut, wf.Name, step, i, wf.Retry)
 				switch retryStatus {
-				case workflow.StatusPartial:
-					workflowStatus = workflow.StatusPartial
-				case workflow.StatusCompleted:
+				case StatusPartial:
+					workflowStatus = StatusPartial
+				case StatusCompleted:
 					successfulSteps++
 				default:
 					stdOut.Error("step",
@@ -292,7 +292,7 @@ func executeWorkflow(wf workflow.Workflow) error {
 						"reason", "reached an unknown retry status. Contact developer.",
 						"retry status", retryStatus)
 
-					workflowStatus = workflow.StatusFailed
+					workflowStatus = StatusFailed
 					return fmt.Errorf("%w: %s", ErrRunStepUnknownRetryStatus, result.Err)
 				}
 			default:
@@ -302,7 +302,7 @@ func executeWorkflow(wf workflow.Workflow) error {
 					"reason", "reached an unexpected branch on run step. Contact developer.",
 					"failure mode", wf.OnFailure)
 
-				workflowStatus = workflow.StatusFailed
+				workflowStatus = StatusFailed
 				return fmt.Errorf("%w: %s", ErrRunStepUnknownOnFailure, result.Err)
 			}
 		} else {
@@ -322,7 +322,7 @@ func executeWorkflow(wf workflow.Workflow) error {
 	}
 
 	if successfulSteps == numSteps {
-		workflowStatus = workflow.StatusCompleted
+		workflowStatus = StatusCompleted
 	}
 
 	return nil

@@ -1,4 +1,4 @@
-package workflow
+package runner
 
 type WorkflowStatus string
 

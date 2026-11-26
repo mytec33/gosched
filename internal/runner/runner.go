@@ -77,7 +77,7 @@ func runStepAttempt(stdOut *slog.Logger, wfName string, step workflow.Step, inde
 }
 
 func runStepRetries(stdOut *slog.Logger, wfName string, step workflow.Step,
-	stepIndex int, retry workflow.RetryPolicy) workflow.WorkflowStatus {
+	stepIndex int, retry workflow.RetryPolicy) WorkflowStatus {
 	var retryResult StepExecutionResult
 
 	for attempt := 1; attempt <= retry.NumberRetries; attempt++ {
@@ -98,12 +98,12 @@ func runStepRetries(stdOut *slog.Logger, wfName string, step workflow.Step,
 				"status", "completed",
 				"retryAttempt", attempt)
 
-			return workflow.StatusCompleted
+			return StatusCompleted
 		}
 	}
 
 	stdOut.Error("step retry", "stepName", step.Name, "stepIndex", stepIndex,
 		"status", "exhausted", "retries", retry.NumberRetries)
 
-	return workflow.StatusPartial
+	return StatusPartial
 }

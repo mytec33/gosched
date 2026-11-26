@@ -74,7 +74,7 @@ func TestExecuteWorkflowDisabledSkipsSteps(t *testing.T) {
 		t.Fatalf("expected disabled workflow to be skipped without error: %v\n%s", err, out)
 	}
 
-	assertOutputContains(t, out, workflowStatusLog(workflow.StatusSkipped))
+	assertOutputContains(t, out, workflowStatusLog(StatusSkipped))
 	assertOutputContains(t, out, []byte(`disabledReason="disabled for skip test"`))
 
 	if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
@@ -132,7 +132,7 @@ func assertOutputContains(t *testing.T, out []byte, want []byte) {
 	}
 }
 
-func workflowStatusLog(status workflow.WorkflowStatus) []byte {
+func workflowStatusLog(status WorkflowStatus) []byte {
 	return []byte(`status=` + status)
 }
 
