@@ -216,7 +216,7 @@ func runSchedulerTick(currentMinute workflow.MinuteOfDay, s schedule.Schedule, r
 
 			err := executeWorkflow(w)
 			if err != nil {
-				logging.StdOut.Error("workflow", "status", workflow.StatusFailed.String(),
+				logging.StdOut.Error("workflow", "status", workflow.StatusFailed,
 					"error", err)
 			}
 		}(task)
@@ -233,7 +233,7 @@ func executeWorkflow(wf workflow.Workflow) error {
 	if !wf.Enabled {
 		stdOut.Info("workflow",
 			"name", wf.Name,
-			"status", workflow.StatusSkipped.String(),
+			"status", workflow.StatusSkipped,
 			"reason", "disabled",
 			"disabledReason", wf.DisabledReason,
 		)
@@ -243,7 +243,7 @@ func executeWorkflow(wf workflow.Workflow) error {
 	lockKey := wf.Name
 	existingID, acquired := workflowLocks.tryAcquire(lockKey, wfLog.WfRunID)
 	if !acquired {
-		stdOut.Error("workflow", "status", workflow.StatusSkipped.String(), "reason",
+		stdOut.Error("workflow", "status", workflow.StatusSkipped, "reason",
 			"workflow already running", "existingRunID", existingID)
 		return nil
 	}
@@ -255,12 +255,12 @@ func executeWorkflow(wf workflow.Workflow) error {
 	workflowStatus := workflow.StatusUnknown
 	defer func() {
 		workflowDuration := time.Since(workflowStart)
-		stdOut.Info("workflow", "workflow", wf.Name, "status", workflowStatus.String(), "duration", workflowDuration)
+		stdOut.Info("workflow", "workflow", wf.Name, "status", workflowStatus, "duration", workflowDuration)
 
 		if workflowStatus == workflow.StatusUnknown {
 			stdOut.Error("workflow",
 				"workflow", wf.Name,
-				"status", workflowStatus.String(),
+				"status", workflowStatus,
 				"reason", "workflow exited with an unexpected outcome; contact the developer",
 			)
 		}

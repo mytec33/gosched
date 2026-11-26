@@ -133,7 +133,7 @@ func assertOutputContains(t *testing.T, out []byte, want []byte) {
 }
 
 func workflowStatusLog(status workflow.WorkflowStatus) []byte {
-	return []byte(`status=` + status.String())
+	return []byte(`status=` + status)
 }
 
 func executeWorkflowWithCapturedOutput(t *testing.T, wf workflow.Workflow) ([]byte, error) {
