@@ -90,7 +90,7 @@ func TestExecuteWorkflowRejectsUnknownFailurePolicy(t *testing.T) {
 	wf := workflow.Workflow{
 		Name:      "Unknown failure policy",
 		Enabled:   true,
-		OnFailure: workflow.FailureMode{},
+		OnFailure: "",
 		Steps: []workflow.Step{
 			{
 				Name:    "Cannot start",

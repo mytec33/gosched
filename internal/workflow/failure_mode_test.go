@@ -10,7 +10,7 @@ func TestFailureMode_StringMethod(t *testing.T) {
 	tests := []struct {
 		name string
 		mode FailureMode
-		want string
+		want FailureMode
 	}{
 		{"abort", Abort, "abort"},
 		{"continue", Continue, "continue"},
@@ -19,7 +19,7 @@ func TestFailureMode_StringMethod(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := tt.mode.String()
+			got := tt.mode
 			if got != tt.want {
 				t.Fatalf("%s.String() = %q, want %q", tt.name, got, tt.want)
 			}

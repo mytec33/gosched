@@ -6,23 +6,17 @@ import (
 	"fmt"
 )
 
-type FailureMode struct {
-	v string
-}
+type FailureMode string
 
-var (
-	Abort    = FailureMode{"abort"}
-	Continue = FailureMode{"continue"}
-	Retry    = FailureMode{"retry"}
+const (
+	Abort    FailureMode = "abort"
+	Continue FailureMode = "continue"
+	Retry    FailureMode = "retry"
 )
 
 var (
 	ErrOnFailureInvalid = errors.New("invalid workflow on failure mode")
 )
-
-func (f FailureMode) String() string {
-	return f.v
-}
 
 func (f *FailureMode) UnmarshalJSON(data []byte) error {
 	var s string
