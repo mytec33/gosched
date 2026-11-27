@@ -393,23 +393,23 @@ const stepsNull = `
 
 func TestDecodeReportsWorkflowValidationError(t *testing.T) {
 	tests := []struct {
-		name      string
-		json      string
-		wantError error
+		name       string
+		json       string
+		wantErrors []error
 	}{
-		{name: "invalid retry config", json: InvalidRetryConfiguration, wantError: workflow.ErrRetryRequired},
-		{name: "onFailure unknown", json: InvalidWorkflowOnFailureUnknown, wantError: workflow.ErrOnFailureInvalid},
-		{name: "trigger missing", json: triggerMissing, wantError: workflow.ErrTriggerRequired},
-		{name: "trigger empty", json: triggerEmpty, wantError: workflow.ErrTriggerEveryRequired}, // also BeginAt
-		{name: "every missing", json: everyMissing, wantError: workflow.ErrTriggerEveryRequired},
-		{name: "beginAt missing", json: beginAtMissing, wantError: workflow.ErrTriggerBeginAtRequired},
-		{name: "enabled missing", json: enabledMissing, wantError: workflow.ErrEnabledRequired},
-		{name: "steps empty", json: stepsEmpty, wantError: workflow.ErrStepsRequired},
-		{name: "trigger null", json: triggerNull, wantError: workflow.ErrTriggerRequired},
-		{name: "every null", json: everyNull, wantError: workflow.ErrTriggerEveryRequired},
-		{name: "beginAt null", json: beginAtNull, wantError: workflow.ErrTriggerBeginAtRequired},
-		{name: "onFailure null", json: onFailureNull, wantError: workflow.ErrOnFailureRequired},
-		{name: "steps null", json: stepsNull, wantError: workflow.ErrStepsRequired},
+		{name: "invalid retry config", json: InvalidRetryConfiguration, wantErrors: []error{workflow.ErrRetryRequired}},
+		{name: "onFailure unknown", json: InvalidWorkflowOnFailureUnknown, wantErrors: []error{workflow.ErrOnFailureInvalid}},
+		{name: "trigger missing", json: triggerMissing, wantErrors: []error{workflow.ErrTriggerRequired}},
+		{name: "trigger empty", json: triggerEmpty, wantErrors: []error{workflow.ErrTriggerBeginAtRequired, workflow.ErrTriggerEveryRequired}},
+		{name: "every missing", json: everyMissing, wantErrors: []error{workflow.ErrTriggerEveryRequired}},
+		{name: "beginAt missing", json: beginAtMissing, wantErrors: []error{workflow.ErrTriggerBeginAtRequired}},
+		{name: "enabled missing", json: enabledMissing, wantErrors: []error{workflow.ErrEnabledRequired}},
+		{name: "steps empty", json: stepsEmpty, wantErrors: []error{workflow.ErrStepsRequired}},
+		{name: "trigger null", json: triggerNull, wantErrors: []error{workflow.ErrTriggerRequired}},
+		{name: "every null", json: everyNull, wantErrors: []error{workflow.ErrTriggerEveryRequired}},
+		{name: "beginAt null", json: beginAtNull, wantErrors: []error{workflow.ErrTriggerBeginAtRequired}},
+		{name: "onFailure null", json: onFailureNull, wantErrors: []error{workflow.ErrOnFailureRequired}},
+		{name: "steps null", json: stepsNull, wantErrors: []error{workflow.ErrStepsRequired}},
 	}
 
 	for _, tt := range tests {
@@ -426,8 +426,10 @@ func TestDecodeReportsWorkflowValidationError(t *testing.T) {
 				t.Fatalf("%s: expected zero trusted workflows, got %d", tt.name, len(wfs))
 			}
 
-			if !hasError(validationErrors, tt.wantError) {
-				t.Fatalf("%s: expected validation error %v, got %v", tt.name, tt.wantError, validationErrors)
+			for _, wantError := range tt.wantErrors {
+				if !hasError(validationErrors, wantError) {
+					t.Errorf("expected validation error %v, got %v", wantError, validationErrors)
+				}
 			}
 		})
 	}

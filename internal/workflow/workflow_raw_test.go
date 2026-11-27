@@ -20,7 +20,7 @@ func assertHasValidationError(t *testing.T, validationErrors []error, want error
 }
 
 func validWorkflowRaw() WorkflowRaw {
-	onFailure := string(Continue)
+	onFailure := string(Abort)
 	enabled := true
 	every, _ := ParseCadence("1d")
 	beginAt, _ := ParseMinuteOfDay("10:35")
@@ -31,10 +31,6 @@ func validWorkflowRaw() WorkflowRaw {
 		Trigger: &TriggerRaw{
 			Every:   &every,
 			BeginAt: &beginAt,
-		},
-		Retry: &RetryPolicy{
-			NumberRetries: 0,
-			PauseSeconds:  0,
 		},
 		OnFailure: &onFailure,
 		Steps: []StepRaw{
@@ -55,7 +51,6 @@ func TestWorkflowValidate(t *testing.T) {
 			mutate: func(raw *WorkflowRaw) {
 				onFailure := "abort"
 				raw.OnFailure = &onFailure
-				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
 			},
 			wantError: nil,
 			wantValue: Abort,
@@ -65,7 +60,6 @@ func TestWorkflowValidate(t *testing.T) {
 			mutate: func(raw *WorkflowRaw) {
 				onFailure := "ABORT"
 				raw.OnFailure = &onFailure
-				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
 			},
 			wantError: nil,
 			wantValue: Abort,
@@ -75,7 +69,6 @@ func TestWorkflowValidate(t *testing.T) {
 			mutate: func(raw *WorkflowRaw) {
 				onFailure := "continue"
 				raw.OnFailure = &onFailure
-				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
 			},
 			wantError: nil,
 			wantValue: Continue,
@@ -85,7 +78,6 @@ func TestWorkflowValidate(t *testing.T) {
 			mutate: func(raw *WorkflowRaw) {
 				onFailure := "CONTINUE"
 				raw.OnFailure = &onFailure
-				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
 			},
 			wantError: nil,
 			wantValue: Continue,
@@ -243,6 +235,24 @@ func TestWorkflowValidate_Invalid(t *testing.T) {
 			wantError: ErrOnFailureRequired,
 		},
 		{
+			name: "abort rejects retry config",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "abort"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
+			},
+			wantError: ErrRetryNotAllowed,
+		},
+		{
+			name: "continue rejects retry config",
+			mutate: func(raw *WorkflowRaw) {
+				onFailure := "continue"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: 1, PauseSeconds: 1}
+			},
+			wantError: ErrRetryNotAllowed,
+		},
+		{
 			name: "retry policy requires retry config",
 			mutate: func(raw *WorkflowRaw) {
 				onFailure := string(Retry)
@@ -254,28 +264,36 @@ func TestWorkflowValidate_Invalid(t *testing.T) {
 		{
 			name: "workflow retry number retries negative",
 			mutate: func(raw *WorkflowRaw) {
-				raw.Retry.NumberRetries = -1
+				onFailure := "retry"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: -1}
 			},
 			wantError: ErrRetryCountNegative,
 		},
 		{
 			name: "workflow retry number retries too large",
 			mutate: func(raw *WorkflowRaw) {
-				raw.Retry.NumberRetries = MaxRetryCount + 1
+				onFailure := "retry"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{NumberRetries: MaxRetryCount + 1}
 			},
 			wantError: ErrRetryCountTooLarge,
 		},
 		{
 			name: "workflow retry pause seconds negative",
 			mutate: func(raw *WorkflowRaw) {
-				raw.Retry.PauseSeconds = -1
+				onFailure := "retry"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{PauseSeconds: -1}
 			},
 			wantError: ErrRetryPauseNegative,
 		},
 		{
 			name: "workflow retry pause seconds too large",
 			mutate: func(raw *WorkflowRaw) {
-				raw.Retry.PauseSeconds = MaxRetryPauseLimit + 1
+				onFailure := "retry"
+				raw.OnFailure = &onFailure
+				raw.Retry = &RetryPolicy{PauseSeconds: MaxRetryPauseLimit + 1}
 			},
 			wantError: ErrRetryPauseTooLarge,
 		},
@@ -379,4 +397,127 @@ func repeatedSteps(count int) []StepRaw {
 	}
 
 	return steps
+}
+
+func TestValidateEnabled(t *testing.T) {
+	enabled, disabled := true, false
+	reason, blank := "maintenance window", " "
+
+	tests := []struct {
+		name        string
+		enabled     *bool
+		reason      *string
+		wantEnabled bool
+		wantReason  string
+		wantErrors  []error
+	}{
+		{name: "enabled missing", wantErrors: []error{ErrEnabledRequired}},
+		{name: "enabled without reason", enabled: &enabled, wantEnabled: true},
+		{name: "enabled with reason", enabled: &enabled, reason: &reason, wantErrors: []error{ErrDisabledReasonNotAllowed}},
+		{name: "disabled with reason", enabled: &disabled, reason: &reason, wantReason: reason},
+		{name: "disabled without reason", enabled: &disabled, wantErrors: []error{ErrDisabledReasonRequired}},
+		{name: "disabled with invalid reason", enabled: &disabled, reason: &blank, wantErrors: []error{ErrFieldWhitespaceOnly}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			enabled, reason, errs := validateEnabled(tt.enabled, tt.reason)
+			if enabled != tt.wantEnabled || reason != tt.wantReason {
+				t.Errorf("got (%t, %q), want (%t, %q)", enabled, reason, tt.wantEnabled, tt.wantReason)
+			}
+			assertValidationErrors(t, errs, tt.wantErrors...)
+		})
+	}
+}
+
+func TestValidateOnFailure(t *testing.T) {
+	abort, cont, retry, unknown := "abort", "CONTINUE", "retry", "unknown"
+	zero := RetryPolicy{}
+	maximum := RetryPolicy{NumberRetries: MaxRetryCount, PauseSeconds: MaxRetryPauseLimit}
+	belowMinimum := RetryPolicy{NumberRetries: -1, PauseSeconds: -1}
+	aboveMaximum := RetryPolicy{NumberRetries: MaxRetryCount + 1, PauseSeconds: MaxRetryPauseLimit + 1}
+
+	tests := []struct {
+		name       string
+		onFailure  *string
+		retry      *RetryPolicy
+		wantMode   FailureMode
+		wantRetry  RetryPolicy
+		wantErrors []error
+	}{
+		{name: "mode missing", wantErrors: []error{ErrOnFailureRequired}},
+		{name: "mode unknown", onFailure: &unknown, wantErrors: []error{ErrOnFailureInvalid}},
+		{name: "abort without retry", onFailure: &abort, wantMode: Abort},
+		{name: "abort with retry", onFailure: &abort, retry: &zero, wantErrors: []error{ErrRetryNotAllowed}},
+		{name: "continue without retry", onFailure: &cont, wantMode: Continue},
+		{name: "continue with retry", onFailure: &cont, retry: &zero, wantErrors: []error{ErrRetryNotAllowed}},
+		{name: "retry without settings", onFailure: &retry, wantErrors: []error{ErrRetryRequired}},
+		{name: "retry at minimum", onFailure: &retry, retry: &zero, wantMode: Retry},
+		{name: "retry at maximum", onFailure: &retry, retry: &maximum, wantMode: Retry, wantRetry: maximum},
+		{
+			name: "retry count and pause below minimum", onFailure: &retry, retry: &belowMinimum,
+			wantErrors: []error{ErrRetryCountNegative, ErrRetryPauseNegative},
+		},
+		{
+			name: "retry count and pause above maximum", onFailure: &retry, retry: &aboveMaximum,
+			wantErrors: []error{ErrRetryCountTooLarge, ErrRetryPauseTooLarge},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mode, retry, errs := validateOnFailure(tt.onFailure, tt.retry)
+			if mode != tt.wantMode || retry != tt.wantRetry {
+				t.Errorf("got (%q, %+v), want (%q, %+v)", mode, retry, tt.wantMode, tt.wantRetry)
+			}
+			assertValidationErrors(t, errs, tt.wantErrors...)
+		})
+	}
+}
+
+func TestValidateTrigger(t *testing.T) {
+	beginAt := MinuteOfDay(0)
+	every, err := ParseCadence("1h")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name       string
+		raw        *TriggerRaw
+		want       Trigger
+		wantErrors []error
+	}{
+		{name: "trigger missing", wantErrors: []error{ErrTriggerRequired}},
+		{
+			name: "trigger empty", raw: &TriggerRaw{},
+			wantErrors: []error{ErrTriggerBeginAtRequired, ErrTriggerEveryRequired},
+		},
+		{name: "beginAt missing", raw: &TriggerRaw{Every: &every}, wantErrors: []error{ErrTriggerBeginAtRequired}},
+		{name: "every missing", raw: &TriggerRaw{BeginAt: &beginAt}, wantErrors: []error{ErrTriggerEveryRequired}},
+		{
+			name: "trigger beginning at midnight", raw: &TriggerRaw{BeginAt: &beginAt, Every: &every},
+			want: Trigger{BeginAt: beginAt, Every: every},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			trigger, errs := validateTrigger(tt.raw)
+			if trigger != tt.want {
+				t.Errorf("got %+v, want %+v", trigger, tt.want)
+			}
+			assertValidationErrors(t, errs, tt.wantErrors...)
+		})
+	}
+}
+
+func assertValidationErrors(t *testing.T, got []error, want ...error) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("got errors %v, want %v", got, want)
+	}
+	for _, err := range want {
+		assertHasValidationError(t, got, err)
+	}
 }

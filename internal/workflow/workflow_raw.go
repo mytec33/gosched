@@ -29,6 +29,7 @@ var (
 
 	ErrRetryCountNegative = fmt.Errorf("retry count must be 0 to %d", MaxRetryCount)
 	ErrRetryCountTooLarge = fmt.Errorf("retry count must be 0 to %d", MaxRetryCount)
+	ErrRetryNotAllowed    = fmt.Errorf("retry not allowed with abort or continue")
 	ErrRetryPauseNegative = fmt.Errorf("retry pause seconds must be 0 to %d", MaxRetryPauseLimit)
 	ErrRetryPauseTooLarge = fmt.Errorf("retry pause seconds must be 0 to %d", MaxRetryPauseLimit)
 	ErrRetryRequired      = errors.New("retry config required when onFailure is set to retry")
@@ -63,84 +64,29 @@ func (raw WorkflowRaw) Validate(sourceFile string) (Workflow, []error) {
 		MaxWorkflowNameLength)...)
 	workflow.Name = raw.Name
 
-	if raw.Enabled == nil {
-		errorList = append(errorList, ErrEnabledRequired)
+	enabled, disabledReason, errList := validateEnabled(raw.Enabled, raw.DisabledReason)
+	if len(errList) > 0 {
+		errorList = append(errorList, errList...)
 	} else {
-		workflow.Enabled = *raw.Enabled
-
-		if !*raw.Enabled {
-			if raw.DisabledReason == nil {
-				errorList = append(errorList, ErrDisabledReasonRequired)
-			} else {
-				field := "workflow.disabledReason"
-				errs := validateWorkflowStringValue(field, *raw.DisabledReason, MaxDisabledReasonLength)
-				if len(errs) > 0 {
-					errorList = append(errorList, errs...)
-				} else {
-					workflow.DisabledReason = *raw.DisabledReason
-				}
-			}
-		} else if raw.DisabledReason != nil {
-			errorList = append(errorList, ErrDisabledReasonNotAllowed)
-		}
+		workflow.Enabled = enabled
+		workflow.DisabledReason = disabledReason
 	}
 
-	if raw.Trigger == nil {
-		errorList = append(errorList, ErrTriggerRequired)
+	trigger, errList := validateTrigger(raw.Trigger)
+	if len(errList) > 0 {
+		errorList = append(errorList, errList...)
 	} else {
-		if raw.Trigger.BeginAt == nil {
-			errorList = append(errorList, ErrTriggerBeginAtRequired)
-		} else {
-			workflow.Trigger.BeginAt = *raw.Trigger.BeginAt
-		}
-
-		if raw.Trigger.Every == nil {
-			errorList = append(errorList, ErrTriggerEveryRequired)
-		} else {
-			workflow.Trigger.Every = *raw.Trigger.Every
-		}
+		workflow.Trigger = trigger
 	}
 
-	// Invalid onFailure values are rejected during JSON decoding.
-	// Validation checks that the field was provided.
-	if raw.OnFailure == nil {
-		errorList = append(errorList, ErrOnFailureRequired)
+	mode, retry, errList := validateOnFailure(raw.OnFailure, raw.Retry)
+	if len(errList) > 0 {
+		errorList = append(errorList, errList...)
 	} else {
-		mode := strings.ToLower(*raw.OnFailure)
+		workflow.OnFailure = mode
 
-		switch mode {
-		case "abort":
-			workflow.OnFailure = Abort
-		case "continue":
-			workflow.OnFailure = Continue
-		case "retry":
-			workflow.OnFailure = Retry
-			if raw.Retry == nil {
-				errorList = append(errorList, ErrRetryRequired)
-			}
-		default:
-			errorList = append(errorList,
-				fmt.Errorf("%w: %q", ErrOnFailureInvalid, *raw.OnFailure))
-		}
-	}
-
-	if raw.Retry != nil {
-		workflow.Retry = *raw.Retry
-
-		if raw.Retry.NumberRetries < 0 {
-			errorList = append(errorList, ErrRetryCountNegative)
-		}
-
-		if raw.Retry.NumberRetries > MaxRetryCount {
-			errorList = append(errorList, ErrRetryCountTooLarge)
-		}
-
-		if raw.Retry.PauseSeconds < 0 {
-			errorList = append(errorList, ErrRetryPauseNegative)
-		}
-
-		if raw.Retry.PauseSeconds > MaxRetryPauseLimit {
-			errorList = append(errorList, ErrRetryPauseTooLarge)
+		if mode == Retry {
+			workflow.Retry = retry
 		}
 	}
 
@@ -168,6 +114,101 @@ func (raw WorkflowRaw) Validate(sourceFile string) (Workflow, []error) {
 	}
 
 	return workflow, errorList
+}
+
+func validateEnabled(enabled *bool, disabledReason *string) (bool, string, []error) {
+	if enabled == nil {
+		return false, "", []error{ErrEnabledRequired}
+	}
+
+	if !*enabled {
+		if disabledReason == nil {
+			return false, "", []error{ErrDisabledReasonRequired}
+		} else {
+			field := "workflow.disabledReason"
+			errs := validateWorkflowStringValue(field, *disabledReason, MaxDisabledReasonLength)
+			if len(errs) > 0 {
+				return false, "", errs
+			}
+			return *enabled, *disabledReason, nil
+		}
+	} else if *enabled && disabledReason != nil {
+		return false, "", []error{ErrDisabledReasonNotAllowed}
+	}
+
+	// If enabled and no disabled reason
+	return *enabled, "", nil
+}
+
+func validateOnFailure(onFailure *string, retryPolicy *RetryPolicy) (FailureMode, RetryPolicy, []error) {
+	var errs []error
+
+	if onFailure == nil {
+		return "", RetryPolicy{}, []error{ErrOnFailureRequired}
+	}
+
+	switch strings.ToLower(*onFailure) {
+	case "abort":
+		if retryPolicy != nil {
+			return "", RetryPolicy{}, []error{ErrRetryNotAllowed}
+		}
+		return Abort, RetryPolicy{}, nil
+	case "continue":
+		if retryPolicy != nil {
+			return "", RetryPolicy{}, []error{ErrRetryNotAllowed}
+		}
+		return Continue, RetryPolicy{}, nil
+	case "retry":
+		if retryPolicy == nil {
+			return "", RetryPolicy{}, []error{ErrRetryRequired}
+		}
+
+		if retryPolicy.NumberRetries < 0 {
+			errs = append(errs, ErrRetryCountNegative)
+		}
+
+		if retryPolicy.NumberRetries > MaxRetryCount {
+			errs = append(errs, ErrRetryCountTooLarge)
+		}
+
+		if retryPolicy.PauseSeconds < 0 {
+			errs = append(errs, ErrRetryPauseNegative)
+		}
+
+		if retryPolicy.PauseSeconds > MaxRetryPauseLimit {
+			errs = append(errs, ErrRetryPauseTooLarge)
+		}
+
+		if len(errs) > 0 {
+			return "", RetryPolicy{}, errs
+		}
+
+		retry := RetryPolicy{NumberRetries: retryPolicy.NumberRetries, PauseSeconds: retryPolicy.PauseSeconds}
+		return Retry, retry, nil
+	default:
+		return "", RetryPolicy{}, []error{fmt.Errorf("%w: %q", ErrOnFailureInvalid, *onFailure)}
+	}
+}
+
+func validateTrigger(trigger *TriggerRaw) (Trigger, []error) {
+	if trigger == nil {
+		return Trigger{}, []error{ErrTriggerRequired}
+	}
+
+	var errs []error
+	if trigger.BeginAt == nil {
+		errs = append(errs, ErrTriggerBeginAtRequired)
+	}
+
+	if trigger.Every == nil {
+		errs = append(errs, ErrTriggerEveryRequired)
+	}
+
+	if len(errs) > 0 {
+		return Trigger{}, errs
+	}
+
+	return Trigger{BeginAt: *trigger.BeginAt, Every: *trigger.Every}, nil
 }
 
 func validateWorkflowStringValue(field string, s string, maxLength int) []error {
