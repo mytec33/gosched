@@ -45,7 +45,12 @@ func TestIntegrationReloadKeepsOldScheduleUntilValidReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer logFile.Close()
+	defer func() {
+		closeErr := logFile.Close()
+		if closeErr != nil {
+			t.Fatalf("log file close error: %s", closeErr)
+		}
+	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
