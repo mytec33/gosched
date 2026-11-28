@@ -24,7 +24,6 @@ var (
 	ErrRunStepUnknownRetryStatus = errors.New("run step attempt returned an unknown retry status")
 	ErrRunCommandAbortsOnError   = errors.New("run command aborts on error")
 	ErrRunStepUnknownOnFailure   = errors.New("run step attempt returned an unknown failure mode")
-	ErrSchedulerMinuteParse      = errors.New("scheduler minute parse failed")
 	ErrWorkflowNotFoundByName    = errors.New("work flow not found in file(s) loaded by name")
 	ErrExecutingWorkflow         = errors.New("execute workflow failure")
 	ErrSignalInterrupt           = errors.New("received interrupt signal")
