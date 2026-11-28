@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/mytec33/gosched/internal/logging"
@@ -66,6 +65,7 @@ func RunSchedule(ctx context.Context, s schedule.Schedule) error {
 	if !s.Valid() {
 		panic("runner.RunSchedule: precondition failed: invalid Schedule")
 	}
+	activeSchedule := s
 
 	var reloadFilePath, err = reloadPath()
 	if err != nil {
@@ -82,17 +82,12 @@ func RunSchedule(ctx context.Context, s schedule.Schedule) error {
 		return err
 	}
 
-	var currentSchedule atomic.Pointer[schedule.Schedule]
-	currentSchedule.Store(&s)
-
 	// Start reload listener now that we are operational from a time perspective
 	var isReloadEvent = false
-	reloadChan := make(chan struct{}, 1)
-	go watchReloadFile(reloadFilePath, reloadChan, 5*time.Second)
+	reloadChan := make(chan schedule.Schedule, 1)
+	go watchReloadFile(reloadFilePath, s.GetManifestFile(), reloadChan, 5*time.Second)
 
 	for {
-		activeSchedule := currentSchedule.Load()
-
 		now := time.Now()
 		currentMinute := workflow.MinuteOfDayFromTime(now)
 		minuteDiff := currentMinute.MinutesSince(lastProcessed)
@@ -112,7 +107,7 @@ func RunSchedule(ctx context.Context, s schedule.Schedule) error {
 					"currentMinute", currentMinute.String(), "lastProcessed", lastProcessed.String())
 			}
 
-			n := runSchedulerTick(currentMinute, *activeSchedule, &running)
+			n := runSchedulerTick(currentMinute, activeSchedule, &running)
 			if n > 0 {
 				logging.StdOut.Info("scheduler", "scheduled workflows",
 					n, "minute", currentMinute.String())
@@ -138,34 +133,12 @@ func RunSchedule(ctx context.Context, s schedule.Schedule) error {
 			return ErrSignalInterrupt
 		case <-timer.C:
 			logging.StdOut.Info("scheduler", "reason", "wake diagnostic", "wake", time.Now().Format(diagnosticTimeLayout))
-		case <-reloadChan:
+		case candidate := <-reloadChan:
 			logging.StdOut.Info("reload", "reason", "reload event initiated")
+			timer.Stop()
+
 			isReloadEvent = true
-
-			err := os.Remove(reloadFilePath)
-			if err != nil {
-				logging.StdOut.Error("reload", "reason", "unable to delete reload file", "error", err)
-			}
-
-			// drain the timer cleanly
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-
-			manifestFile := s.GetManifestFile()
-			logging.StdOut.Info("reload", "reload", "reload config", "manifest file", manifestFile)
-
-			sched, errs := schedule.New(manifestFile)
-			if len(errs) > 0 {
-				logging.StdOut.Error("reload", "reason", "reload config - ignoring reload attempt", "error", errs)
-			} else {
-				currentSchedule.Store(&sched)
-				logging.StdOut.Info("reload", "reason", "schedule loaded")
-				schedule.DisplayScheduleStats(sched)
-			}
+			activeSchedule = candidate
 		}
 	}
 }
