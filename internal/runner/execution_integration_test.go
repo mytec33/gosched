@@ -430,7 +430,7 @@ func assertIntegrationOutput(t *testing.T, out []byte, detail, expectation strin
 func assertRetryRecoveryReports(t *testing.T, out []byte, want int) {
 	t.Helper()
 	reports := 0
-	for _, line := range bytes.Split(out, []byte("\n")) {
+	for line := range bytes.SplitSeq(out, []byte("\n")) {
 		if !bytes.Contains(line, []byte(`msg="step retry"`)) || !bytes.Contains(line, []byte(`status=completed`)) {
 			continue
 		}
@@ -461,7 +461,7 @@ func assertWorkflowSummary(t *testing.T, out []byte, name, status string) {
 	identity := fmt.Sprintf("workflow=%q", name)
 	reports := 0
 	var summary []byte
-	for _, line := range bytes.Split(out, []byte("\n")) {
+	for line := range bytes.SplitSeq(out, []byte("\n")) {
 		if bytes.Contains(line, []byte("msg=workflow ")) && bytes.Contains(line, []byte(identity)) && !bytes.Contains(line, []byte(" status=started ")) {
 			reports++
 			summary = line
@@ -471,12 +471,14 @@ func assertWorkflowSummary(t *testing.T, out []byte, name, status string) {
 		t.Fatalf("workflow %q must emit exactly one final report with status %s and total duration; found %d\n%s", name, status, reports, out)
 	}
 	var reportedStatus, durationText string
-	for _, field := range strings.Fields(string(summary)) {
-		if strings.HasPrefix(field, "status=") {
-			reportedStatus = strings.TrimPrefix(field, "status=")
+	for field := range strings.FieldsSeq(string(summary)) {
+		after, ok := strings.CutPrefix(field, "status=")
+		if ok {
+			reportedStatus = after
 		}
-		if strings.HasPrefix(field, "duration=") {
-			durationText = strings.TrimPrefix(field, "duration=")
+		after, ok = strings.CutPrefix(field, "duration=")
+		if ok {
+			durationText = after
 		}
 	}
 	if reportedStatus != status {
