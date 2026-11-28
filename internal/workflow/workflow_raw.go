@@ -124,14 +124,14 @@ func validateEnabled(enabled *bool, disabledReason *string) (bool, string, []err
 	if !*enabled {
 		if disabledReason == nil {
 			return false, "", []error{ErrDisabledReasonRequired}
-		} else {
-			field := "workflow.disabledReason"
-			errs := validateWorkflowStringValue(field, *disabledReason, MaxDisabledReasonLength)
-			if len(errs) > 0 {
-				return false, "", errs
-			}
-			return *enabled, *disabledReason, nil
 		}
+
+		field := "workflow.disabledReason"
+		errs := validateWorkflowStringValue(field, *disabledReason, MaxDisabledReasonLength)
+		if len(errs) > 0 {
+			return false, "", errs
+		}
+		return *enabled, *disabledReason, nil
 	} else if *enabled && disabledReason != nil {
 		return false, "", []error{ErrDisabledReasonNotAllowed}
 	}
