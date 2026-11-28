@@ -75,7 +75,7 @@ func RunSchedule(ctx context.Context, s schedule.Schedule) error {
 
 	// Capture lastProcessed before aligning so the first post-alignment minute
 	// is treated as new work rather than a duplicate time.
-	lastProcessed := workflow.MinuteOfDayFromTime(time.Now())
+	lastProcessedAt := time.Now()
 
 	err = alignToNextMinuteBoundary(ctx)
 	if err != nil {
@@ -89,31 +89,38 @@ func RunSchedule(ctx context.Context, s schedule.Schedule) error {
 
 	for {
 		now := time.Now()
+		lastProcessed := workflow.MinuteOfDayFromTime(lastProcessedAt)
 		currentMinute := workflow.MinuteOfDayFromTime(now)
-		minuteDiff := currentMinute.MinutesSince(lastProcessed)
+		wallMinuteDiff := wallClockMinute(now) - wallClockMinute(lastProcessedAt)
+		sameMinute := wallMinuteDiff == 0
 
-		switch minuteDiff {
-		case 0:
-			if isReloadEvent {
-				logging.StdOut.Warn("reload", "reason", "reload event")
-				isReloadEvent = false
-			} else {
-				logging.StdOut.Warn("scheduler", "reason", "duplicate suppression", "currentMinute",
-					currentMinute.String(), "lastProcessed", lastProcessed.String())
-			}
-		default:
-			if minuteDiff > 1 {
-				logging.StdOut.Warn("scheduler", "reason", "skipped minute(s)", "missed", minuteDiff-1,
-					"currentMinute", currentMinute.String(), "lastProcessed", lastProcessed.String())
-			}
+		// Warn about unusual scheduler timing
+		if wallMinuteDiff < -1 {
+			logging.StdOut.Warn("scheduler", "reason", "wall clock moved backwards", "minuteDelta", wallMinuteDiff,
+				"current", now.Format(time.RFC3339), "lastProcessed", lastProcessedAt.Format(time.RFC3339))
+		} else if wallMinuteDiff > 1 {
+			logging.StdOut.Warn("scheduler", "reason", "skipped minute(s) forwards", "missed", wallMinuteDiff-1,
+				"currentMinute", currentMinute.String(), "lastProcessed", lastProcessed.String())
+		} else if sameMinute && isReloadEvent {
+			logging.StdOut.Warn("reload", "reason", "reload event")
+		} else if sameMinute {
+			logging.StdOut.Warn("scheduler", "reason", "duplicate suppression", "currentMinute",
+				currentMinute.String(), "lastProcessed", lastProcessed.String())
+		}
 
+		// A reload event only applies to the iteration it woke.
+		isReloadEvent = false
+
+		// Dispatch only after the wall clock passes the last processed minute.
+		// This prevents re-runs after a backward clock jump
+		if wallMinuteDiff > 0 {
 			n := runSchedulerTick(currentMinute, activeSchedule, &running)
 			if n > 0 {
 				logging.StdOut.Info("scheduler", "scheduled workflows",
 					n, "minute", currentMinute.String())
 			}
 
-			lastProcessed = currentMinute
+			lastProcessedAt = now
 		}
 
 		wake := nextWakeDuration()
@@ -141,6 +148,12 @@ func RunSchedule(ctx context.Context, s schedule.Schedule) error {
 			activeSchedule = candidate
 		}
 	}
+}
+
+func wallClockMinute(t time.Time) int64 {
+	// Use the local calendar fields on a fixed timeline so midnight advances
+	// normally and a change in UTC offset does not hide a wall-clock rollback.
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, time.UTC).Unix() / 60
 }
 
 func nextWakeDuration() nextWakeTiming {

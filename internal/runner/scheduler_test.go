@@ -8,12 +8,38 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/mytec33/gosched/internal/helpers"
 	"github.com/mytec33/gosched/internal/logging"
 	"github.com/mytec33/gosched/internal/schedule"
 	"github.com/mytec33/gosched/internal/workflow"
 )
+
+func TestWallClockMinuteDifference(t *testing.T) {
+	daylight := time.FixedZone("EDT", -4*60*60)
+	standard := time.FixedZone("EST", -5*60*60)
+	tests := []struct {
+		name     string
+		previous time.Time
+		current  time.Time
+		want     int64
+	}{
+		{"midnight", time.Date(2026, 11, 1, 23, 59, 59, 0, standard), time.Date(2026, 11, 2, 0, 0, 0, 0, standard), 1},
+		{"same minute", time.Date(2026, 11, 1, 12, 5, 0, 0, standard), time.Date(2026, 11, 1, 12, 5, 30, 0, standard), 0},
+		{"forward gap", time.Date(2026, 11, 1, 12, 5, 0, 0, standard), time.Date(2026, 11, 1, 12, 7, 0, 0, standard), 2},
+		{"fall back", time.Date(2026, 11, 1, 1, 59, 0, 0, daylight), time.Date(2026, 11, 1, 1, 0, 0, 0, standard), -59},
+		{"backward correction", time.Date(2026, 11, 1, 12, 5, 0, 0, standard), time.Date(2026, 11, 1, 12, 2, 0, 0, standard), -3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := wallClockMinute(tt.current) - wallClockMinute(tt.previous)
+			if got != tt.want {
+				t.Errorf("wall-clock minute difference = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestRunSchedulePrecondition(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
