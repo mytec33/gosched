@@ -7,12 +7,12 @@ import (
 )
 
 const (
-	MaxStepArgLength       int           = 256
-	MaxStepArgsCount       int           = 64
-	MaxStepArgsTotalLength int           = 4096
-	MaxStepPauseDuration   time.Duration = time.Hour * 1
-	MaxStepProgramLength   int           = 256
-	MaxStepNameLength      int           = 256
+	MaxStepArgLength       int = 256
+	MaxStepArgsCount       int = 64
+	MaxStepArgsTotalLength int = 4096
+	MaxStepPauseDuration       = time.Hour * 1
+	MaxStepProgramLength   int = 256
+	MaxStepNameLength      int = 256
 )
 
 var (
